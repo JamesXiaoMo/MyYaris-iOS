@@ -273,6 +273,115 @@ class TripTelemetrySeries {
   }
 }
 
+/// A single calendar month bucket of historical trips.
+class TripMonthGroup {
+  const TripMonthGroup({
+    required this.year,
+    required this.month,
+    required this.key,
+    required this.label,
+    required this.trips,
+    required this.totalDistanceKm,
+  });
+
+  final int year;
+  final int month;
+  final String key;
+  final String label;
+  final List<Map<String, dynamic>> trips;
+  final double totalDistanceKm;
+}
+
+/// A single calendar year bucket containing monthly groups of historical trips.
+class TripYearGroup {
+  const TripYearGroup({
+    required this.year,
+    required this.key,
+    required this.label,
+    required this.months,
+    required this.tripCount,
+    required this.totalDistanceKm,
+  });
+
+  final int year;
+  final String key;
+  final String label;
+  final List<TripMonthGroup> months;
+  final int tripCount;
+  final double totalDistanceKm;
+}
+
+/// Groups trips into descending Year -> Month buckets using local timestamps.
+List<TripYearGroup> groupTripsByYearAndMonth(List<Map<String, dynamic>> trips) {
+  final byYear = <int, Map<int, List<Map<String, dynamic>>>>{};
+  for (final trip in trips) {
+    final dt = DateTime.tryParse('${trip['started_at'] ?? ''}')?.toLocal() ??
+        DateTime.tryParse('${trip['ended_at'] ?? ''}')?.toLocal();
+    final year = dt?.year ?? 0;
+    final month = dt?.month ?? 0;
+    final monthsMap = byYear.putIfAbsent(year, () => <int, List<Map<String, dynamic>>>{});
+    monthsMap.putIfAbsent(month, () => <Map<String, dynamic>>[]).add(trip);
+  }
+
+  final sortedYears = byYear.keys.toList()
+    ..sort((a, b) {
+      if (a == 0) return 1;
+      if (b == 0) return -1;
+      return b.compareTo(a);
+    });
+
+  final result = <TripYearGroup>[];
+  for (final year in sortedYears) {
+    final monthsMap = byYear[year]!;
+    final sortedMonths = monthsMap.keys.toList()
+      ..sort((a, b) {
+        if (a == 0) return 1;
+        if (b == 0) return -1;
+        return b.compareTo(a);
+      });
+
+    final monthGroups = <TripMonthGroup>[];
+    var yearTrips = 0;
+    var yearKm = 0.0;
+    for (final month in sortedMonths) {
+      final monthTrips = monthsMap[month]!;
+      var monthKm = 0.0;
+      for (final t in monthTrips) {
+        final d = t['distance_km'];
+        if (d is num && d.isFinite && d > 0) monthKm += d.toDouble();
+      }
+      yearTrips += monthTrips.length;
+      yearKm += monthKm;
+      final monthKey = year == 0
+          ? 'unknown'
+          : '$year-${month.toString().padLeft(2, '0')}';
+      final monthLabel = month == 0 ? '未知时间' : '$month月';
+      monthGroups.add(
+        TripMonthGroup(
+          year: year,
+          month: month,
+          key: monthKey,
+          label: monthLabel,
+          trips: monthTrips,
+          totalDistanceKm: monthKm,
+        ),
+      );
+    }
+
+    result.add(
+      TripYearGroup(
+        year: year,
+        key: year == 0 ? 'unknown' : '$year',
+        label: year == 0 ? '未知年份' : '$year年',
+        months: monthGroups,
+        tripCount: yearTrips,
+        totalDistanceKm: yearKm,
+      ),
+    );
+  }
+  return result;
+}
+
 /// Displays recorded driving trips with Apple Maps route polyline and speed/acceleration charts.
 class TripsPage extends StatefulWidget {
   const TripsPage({super.key, required this.session});
@@ -306,6 +415,10 @@ class _TripsPageState extends State<TripsPage> {
   bool _loadingList = true;
   bool _loadingDetail = false;
   String? _error;
+  List<TripYearGroup> _tripGroups = const [];
+  final Set<String> _expandedYears = <String>{};
+  final Set<String> _expandedMonths = <String>{};
+  bool _collapseInitialized = false;
 
   @override
   void initState() {
@@ -347,10 +460,22 @@ class _TripsPageState extends State<TripsPage> {
       _error = null;
     });
     try {
-      final list = await widget.session.api.fetchTrips(limit: 40);
+      final list = await widget.session.api.fetchTrips(limit: 100);
       if (!mounted) return;
+      final groups = groupTripsByYearAndMonth(list);
       setState(() {
         _trips = list;
+        _tripGroups = groups;
+        if (!_collapseInitialized && groups.isNotEmpty) {
+          _expandedYears
+            ..clear()
+            ..add(groups.first.key);
+          _expandedMonths.clear();
+          if (groups.first.months.isNotEmpty) {
+            _expandedMonths.add(groups.first.months.first.key);
+          }
+          _collapseInitialized = true;
+        }
         _loadingList = false;
       });
       if (list.isNotEmpty) {
@@ -616,15 +741,21 @@ class _TripsPageState extends State<TripsPage> {
               ),
 
             const SizedBox(height: 14),
-            const Padding(
-              padding: EdgeInsets.only(left: 4, bottom: 8),
-              child: Text(
-                '历史行程',
-                style: TextStyle(
-                  color: YarisTheme.muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Row(
+                children: [
+                  Text(
+                    _trips.isEmpty ? '历史行程' : '历史行程（共 ${_trips.length} 条）',
+                    style: const TextStyle(
+                      color: YarisTheme.muted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (_tripGroups.isNotEmpty) _buildExpandCollapseAllButton(),
+                ],
               ),
             ),
 
@@ -648,9 +779,9 @@ class _TripsPageState extends State<TripsPage> {
                 ),
               )
             else
-              for (final trip in _trips) ...[
-                _buildTripItem(trip),
-                const SizedBox(height: 8),
+              for (final yearGroup in _tripGroups) ...[
+                _buildYearGroupSection(yearGroup),
+                const SizedBox(height: 10),
               ],
           ],
           ),
@@ -1154,6 +1285,294 @@ class _TripsPageState extends State<TripsPage> {
                     : '—',
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool get _isAllExpanded {
+    if (_tripGroups.isEmpty) return false;
+    for (final y in _tripGroups) {
+      if (!_expandedYears.contains(y.key)) return false;
+      for (final m in y.months) {
+        if (!_expandedMonths.contains(m.key)) return false;
+      }
+    }
+    return true;
+  }
+
+  void _toggleExpandCollapseAll() {
+    setState(() {
+      if (_isAllExpanded) {
+        _expandedYears.clear();
+        _expandedMonths.clear();
+      } else {
+        for (final y in _tripGroups) {
+          _expandedYears.add(y.key);
+          for (final m in y.months) {
+            _expandedMonths.add(m.key);
+          }
+        }
+      }
+    });
+  }
+
+  void _toggleYear(String yearKey) {
+    setState(() {
+      if (_expandedYears.contains(yearKey)) {
+        _expandedYears.remove(yearKey);
+      } else {
+        _expandedYears.add(yearKey);
+      }
+    });
+  }
+
+  void _toggleMonth(String monthKey) {
+    setState(() {
+      if (_expandedMonths.contains(monthKey)) {
+        _expandedMonths.remove(monthKey);
+      } else {
+        _expandedMonths.add(monthKey);
+      }
+    });
+  }
+
+  Widget _buildExpandCollapseAllButton() {
+    final allExpanded = _isAllExpanded;
+    return GestureDetector(
+      key: const ValueKey('trips-toggle-all'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleExpandCollapseAll,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              allExpanded
+                  ? Icons.unfold_less_rounded
+                  : Icons.unfold_more_rounded,
+              size: 15,
+              color: YarisTheme.blue,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              allExpanded ? '全部折叠' : '全部展开',
+              style: const TextStyle(
+                color: YarisTheme.blue,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildYearGroupSection(TripYearGroup yearGroup) {
+    final expanded = _expandedYears.contains(yearGroup.key);
+    final hasSelected = _selectedTripId != null &&
+        yearGroup.months.any(
+          (m) => m.trips.any((t) => '${t['trip_id']}' == _selectedTripId),
+        );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: YarisTheme.paper,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: hasSelected && !expanded
+              ? YarisTheme.blue.withValues(alpha: 0.45)
+              : YarisTheme.line,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            child: InkWell(
+              key: ValueKey('trip-year-${yearGroup.key}'),
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _toggleYear(yearGroup.key),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: expanded
+                            ? YarisTheme.periwinkle
+                            : YarisTheme.neutral,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.calendar_today_rounded,
+                        size: 15,
+                        color: expanded ? YarisTheme.blue : YarisTheme.muted,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      yearGroup.label,
+                      style: const TextStyle(
+                        color: YarisTheme.ink,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (hasSelected && !expanded) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: YarisTheme.blue,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    Text(
+                      '${yearGroup.tripCount} 次 · ${yearGroup.totalDistanceKm.toStringAsFixed(1)} km',
+                      style: const TextStyle(
+                        color: YarisTheme.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    AnimatedRotation(
+                      turns: expanded ? 0.5 : 0.0,
+                      duration: const Duration(milliseconds: 200),
+                      child: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: YarisTheme.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          AnimatedCrossFade(
+            firstChild: const SizedBox.shrink(),
+            secondChild: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < yearGroup.months.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _buildMonthGroupSection(yearGroup.months[i]),
+                  ],
+                ],
+              ),
+            ),
+            crossFadeState:
+                expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 200),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMonthGroupSection(TripMonthGroup monthGroup) {
+    final expanded = _expandedMonths.contains(monthGroup.key);
+    final hasSelected = _selectedTripId != null &&
+        monthGroup.trips.any((t) => '${t['trip_id']}' == _selectedTripId);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: YarisTheme.canvas,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: hasSelected && !expanded
+              ? YarisTheme.blue.withValues(alpha: 0.4)
+              : YarisTheme.line.withValues(alpha: 0.7),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              key: ValueKey('trip-month-${monthGroup.key}'),
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => _toggleMonth(monthGroup.key),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Text(
+                      monthGroup.label,
+                      style: const TextStyle(
+                        color: YarisTheme.ink,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (hasSelected && !expanded) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: YarisTheme.blue,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    Text(
+                      '${monthGroup.trips.length} 次 · ${monthGroup.totalDistanceKm.toStringAsFixed(1)} km',
+                      style: const TextStyle(
+                        color: YarisTheme.muted,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    AnimatedRotation(
+                      turns: expanded ? 0.5 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 18,
+                        color: YarisTheme.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          AnimatedCrossFade(
+            firstChild: const SizedBox.shrink(),
+            secondChild: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < monthGroup.trips.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _buildTripItem(monthGroup.trips[i]),
+                  ],
+                ],
+              ),
+            ),
+            crossFadeState:
+                expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 180),
           ),
         ],
       ),

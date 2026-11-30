@@ -35,4 +35,57 @@ void main() {
     expect(series.maxAccelMs2, closeTo(1.0, 0.01));
     expect(series.minAccelMs2, closeTo(-0.5, 0.01));
   });
+
+  test('groupTripsByYearAndMonth groups trips descending by year and month with totals', () {
+    final groups = groupTripsByYearAndMonth([
+      {
+        'trip_id': 't1',
+        'started_at': '2026-11-30T02:00:00Z',
+        'distance_km': 12.5,
+      },
+      {
+        'trip_id': 't2',
+        'started_at': '2026-11-12T04:00:00Z',
+        'distance_km': 7.5,
+      },
+      {
+        'trip_id': 't3',
+        'started_at': '2026-10-05T05:00:00Z',
+        'distance_km': 20.0,
+      },
+      {
+        'trip_id': 't4',
+        'started_at': '2025-12-20T06:00:00Z',
+        'distance_km': 15.2,
+      },
+      {
+        'trip_id': 't5',
+        'started_at': 'invalid',
+        'distance_km': 3.0,
+      },
+    ]);
+
+    expect(groups.length, 3);
+    expect(groups[0].year, 2026);
+    expect(groups[0].label, '2026年');
+    expect(groups[0].tripCount, 3);
+    expect(groups[0].totalDistanceKm, closeTo(40.0, 0.01));
+    expect(groups[0].months.length, 2);
+    expect(groups[0].months[0].key, '2026-11');
+    expect(groups[0].months[0].label, '11月');
+    expect(groups[0].months[0].trips.length, 2);
+    expect(groups[0].months[0].totalDistanceKm, closeTo(20.0, 0.01));
+    expect(groups[0].months[1].key, '2026-10');
+    expect(groups[0].months[1].label, '10月');
+    expect(groups[0].months[1].trips.length, 1);
+
+    expect(groups[1].year, 2025);
+    expect(groups[1].label, '2025年');
+    expect(groups[1].months.single.key, '2025-12');
+    expect(groups[1].months.single.totalDistanceKm, closeTo(15.2, 0.01));
+
+    expect(groups[2].year, 0);
+    expect(groups[2].key, 'unknown');
+    expect(groups[2].months.single.label, '未知时间');
+  });
 }
