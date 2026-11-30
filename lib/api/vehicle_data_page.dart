@@ -414,9 +414,19 @@ class _VehicleDataPageState extends State<VehicleDataPage> {
                         onTapDown: (d) => update(d.localPosition.dx),
                         onHorizontalDragStart: (d) => update(d.localPosition.dx),
                         onHorizontalDragUpdate: (d) => update(d.localPosition.dx),
-                        child: CustomPaint(
-                          size: Size(constraints.maxWidth, 128),
-                          painter: _ObdTrendPainter(pts, selectedIndex: _scrubIdx),
+                        child: TweenAnimationBuilder<double>(
+                          key: ValueKey('obd-trend-$_trendTab-${pts.length}'),
+                          tween: Tween<double>(begin: 0.0, end: 1.0),
+                          duration: const Duration(milliseconds: 480),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, progress, _) => CustomPaint(
+                            size: Size(constraints.maxWidth, 128),
+                            painter: _ObdTrendPainter(
+                              pts,
+                              selectedIndex: _scrubIdx,
+                              progress: progress,
+                            ),
+                          ),
                         ),
                       );
                     },
@@ -511,9 +521,10 @@ class _HeroStat extends StatelessWidget {
 }
 
 class _ObdTrendPainter extends CustomPainter {
-  _ObdTrendPainter(this.points, {this.selectedIndex});
+  _ObdTrendPainter(this.points, {this.selectedIndex, this.progress = 1.0});
   final List<({DateTime time, double value})> points;
   final int? selectedIndex;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -564,6 +575,8 @@ class _ObdTrendPainter extends CustomPainter {
         path.lineTo(x, y);
       }
     }
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(leftPad, topPad - 4, w * progress.clamp(0.0, 1.0), h + 8));
     canvas.drawPath(
       path,
       Paint()
@@ -572,6 +585,7 @@ class _ObdTrendPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round,
     );
+    canvas.restore();
 
     if (selectedIndex != null && selectedIndex! >= 0 && selectedIndex! < points.length) {
       final sx = leftPad + (selectedIndex! / (points.length - 1)) * w;
@@ -611,5 +625,7 @@ class _ObdTrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ObdTrendPainter oldDelegate) =>
-      oldDelegate.points != points || oldDelegate.selectedIndex != selectedIndex;
+      oldDelegate.points != points ||
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.progress != progress;
 }

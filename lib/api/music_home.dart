@@ -243,12 +243,15 @@ class _MusicPageState extends State<MusicPage> {
                       const Positioned.fill(
                         child: CustomPaint(painter: _MusicCoverPainter()),
                       ),
-                      VinylRecord(
-                        key: const ValueKey('music-record-open'),
-                        session: session,
-                        size: 148,
-                        active: widget.active,
-                        onTap: () => open(MusicPlayerPage(session: session)),
+                      Hero(
+                        tag: 'myyaris-vinyl-record',
+                        child: VinylRecord(
+                          key: const ValueKey('music-record-open'),
+                          session: session,
+                          size: 148,
+                          active: widget.active,
+                          onTap: () => open(MusicPlayerPage(session: session)),
+                        ),
                       ),
                     ],
                   ),
@@ -341,23 +344,42 @@ class _MusicPageState extends State<MusicPage> {
               children: [
                 IconButton(
                   tooltip: '上一曲',
-                  onPressed: controls ? () => transport('prev') : null,
+                  onPressed: controls
+                      ? () {
+                          HapticFeedback.lightImpact();
+                          transport('prev');
+                        }
+                      : null,
                   icon: const Icon(Icons.skip_previous_rounded),
                 ),
                 IconButton.filled(
                   tooltip: view.playing ? '暂停' : '播放',
                   onPressed: controls
-                      ? () => transport(view.playing ? 'pause' : 'resume')
+                      ? () {
+                          HapticFeedback.lightImpact();
+                          transport(view.playing ? 'pause' : 'resume');
+                        }
                       : null,
-                  icon: Icon(
-                    view.playing
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    transitionBuilder: (child, anim) =>
+                        ScaleTransition(scale: anim, child: child),
+                    child: Icon(
+                      view.playing
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      key: ValueKey(view.playing),
+                    ),
                   ),
                 ),
                 IconButton(
                   tooltip: '下一曲',
-                  onPressed: controls ? () => transport('next') : null,
+                  onPressed: controls
+                      ? () {
+                          HapticFeedback.lightImpact();
+                          transport('next');
+                        }
+                      : null,
                   icon: const Icon(Icons.skip_next_rounded),
                 ),
               ],
@@ -632,20 +654,25 @@ class _VinylRecordState extends State<VinylRecord>
         child: InkResponse(
           onTap: widget.onTap,
           customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: widget.size,
-            height: widget.size,
-            child: RotationTransition(
-              key: const ValueKey('vinyl-rotation'),
-              turns: rotation,
-              child: CustomPaint(
-                painter: const _VinylPainter(),
-                child: Center(
-                  child: ClipOval(
-                    child: MusicArtwork(
-                      url: widget.session.hub.view.coverUrl,
-                      key: const ValueKey('vinyl-cover'),
-                      size: widget.size * .64,
+          child: AnimatedScale(
+            scale: shouldSpin ? 1.0 : 0.93,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            child: SizedBox(
+              width: widget.size,
+              height: widget.size,
+              child: RotationTransition(
+                key: const ValueKey('vinyl-rotation'),
+                turns: rotation,
+                child: CustomPaint(
+                  painter: const _VinylPainter(),
+                  child: Center(
+                    child: ClipOval(
+                      child: MusicArtwork(
+                        url: widget.session.hub.view.coverUrl,
+                        key: const ValueKey('vinyl-cover'),
+                        size: widget.size * .64,
+                      ),
                     ),
                   ),
                 ),
@@ -965,9 +992,12 @@ class MusicPlayerPage extends StatelessWidget {
                                     left: 0,
                                     right: 0,
                                     top: 12,
-                                    child: VinylRecord(
-                                      session: session,
-                                      size: size,
+                                    child: Hero(
+                                      tag: 'myyaris-vinyl-record',
+                                      child: VinylRecord(
+                                        session: session,
+                                        size: size,
+                                      ),
                                     ),
                                   ),
                                   Positioned.fill(

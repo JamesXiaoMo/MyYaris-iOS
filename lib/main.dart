@@ -473,55 +473,63 @@ class _HomePage extends StatelessWidget {
                   child: SizedBox(
                     width: ringSize,
                     height: ringSize,
-                    child: CustomPaint(
-                      painter: _FuelRingPainter(
-                        fraction: pct != null ? (pct / 100.0) : null,
-                        activeColor: ringColor,
-                        trackColor: lowFuel
-                            ? YarisTheme.rose
-                            : YarisTheme.periwinkle,
-                        strokeWidth: 10.5,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.local_gas_station_rounded,
-                                size: 17,
-                                color: ringColor,
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                pct != null ? '${pct.round()}%' : '--%',
-                                style: const TextStyle(
-                                  fontSize: 25,
-                                  fontWeight: FontWeight.w900,
-                                  color: YarisTheme.ink,
-                                  height: 1.05,
-                                  fontFeatures: [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                              if (liters != null) ...[
-                                const SizedBox(height: 1),
-                                Text(
-                                  '${liters.toStringAsFixed(1)} L',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: _muted,
-                                  ),
-                                ),
-                              ],
-                            ],
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0.0, end: pct ?? 0.0),
+                      duration: const Duration(milliseconds: 680),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, animPct, _) {
+                        final animFraction = pct != null ? (animPct / 100.0) : null;
+                        return CustomPaint(
+                          painter: _FuelRingPainter(
+                            fraction: animFraction,
+                            activeColor: ringColor,
+                            trackColor: lowFuel
+                                ? YarisTheme.rose
+                                : YarisTheme.periwinkle,
+                            strokeWidth: 10.5,
                           ),
-                        ),
-                      ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.local_gas_station_rounded,
+                                    size: 17,
+                                    color: ringColor,
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    pct != null ? '${animPct.round()}%' : '--%',
+                                    style: const TextStyle(
+                                      fontSize: 25,
+                                      fontWeight: FontWeight.w900,
+                                      color: YarisTheme.ink,
+                                      height: 1.05,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  if (liters != null) ...[
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      '${liters.toStringAsFixed(1)} L',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: _muted,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ),

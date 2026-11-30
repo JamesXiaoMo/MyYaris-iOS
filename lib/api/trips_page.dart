@@ -1113,20 +1113,28 @@ class _TripsPageState extends State<TripsPage> {
                         onTapDown: (d) => updateScrub(d.localPosition.dx),
                         onHorizontalDragStart: (d) => updateScrub(d.localPosition.dx),
                         onHorizontalDragUpdate: (d) => updateScrub(d.localPosition.dx),
-                        child: CustomPaint(
-                          key: ValueKey(
-                            isSpeed ? 'trip-speed-chart' : 'trip-accel-chart',
+                        child: TweenAnimationBuilder<double>(
+                          key: ValueKey('anim-${_selectedTripId ?? ""}-$_chartTab-${samples.length}'),
+                          tween: Tween<double>(begin: 0.0, end: 1.0),
+                          duration: const Duration(milliseconds: 520),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, progress, _) => CustomPaint(
+                            key: ValueKey(
+                              isSpeed ? 'trip-speed-chart' : 'trip-accel-chart',
+                            ),
+                            size: Size(constraints.maxWidth, 144),
+                            painter: isSpeed
+                                ? _SpeedChartPainter(
+                                    samples,
+                                    selectedIndex: _scrubSampleIndex,
+                                    progress: progress,
+                                  )
+                                : _AccelerationChartPainter(
+                                    samples,
+                                    selectedIndex: _scrubSampleIndex,
+                                    progress: progress,
+                                  ),
                           ),
-                          size: Size(constraints.maxWidth, 144),
-                          painter: isSpeed
-                              ? _SpeedChartPainter(
-                                  samples,
-                                  selectedIndex: _scrubSampleIndex,
-                                )
-                              : _AccelerationChartPainter(
-                                  samples,
-                                  selectedIndex: _scrubSampleIndex,
-                                ),
                         ),
                       );
                     },
@@ -1803,9 +1811,10 @@ class _EmptyChartHint extends StatelessWidget {
 }
 
 class _SpeedChartPainter extends CustomPainter {
-  _SpeedChartPainter(this.samples, {this.selectedIndex});
+  _SpeedChartPainter(this.samples, {this.selectedIndex, this.progress = 1.0});
   final List<TripChartSample> samples;
   final int? selectedIndex;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1863,6 +1872,8 @@ class _SpeedChartPainter extends CustomPainter {
           YarisTheme.blue.withValues(alpha: 0.02),
         ],
       ).createShader(Rect.fromLTWH(leftPad, topPad, w, h));
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(leftPad, topPad - 4, w * progress.clamp(0.0, 1.0), h + 8));
     canvas.drawPath(fillPath, fillPaint);
 
     final linePaint = Paint()
@@ -1872,6 +1883,7 @@ class _SpeedChartPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, linePaint);
+    canvas.restore();
 
     if (selectedIndex != null && selectedIndex! >= 0 && selectedIndex! < samples.length) {
       final sel = samples[selectedIndex!];
@@ -1893,13 +1905,16 @@ class _SpeedChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SpeedChartPainter oldDelegate) =>
-      oldDelegate.samples != samples || oldDelegate.selectedIndex != selectedIndex;
+      oldDelegate.samples != samples ||
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.progress != progress;
 }
 
 class _AccelerationChartPainter extends CustomPainter {
-  _AccelerationChartPainter(this.samples, {this.selectedIndex});
+  _AccelerationChartPainter(this.samples, {this.selectedIndex, this.progress = 1.0});
   final List<TripChartSample> samples;
   final int? selectedIndex;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1937,6 +1952,8 @@ class _AccelerationChartPainter extends CustomPainter {
     _drawText(canvas, '-${peak.toStringAsFixed(1)}', Offset(0, topPad + h - 6), 32, TextAlign.right);
 
     // Draw segments colored by positive (blue accel) vs negative (red decel)
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(leftPad, topPad - 4, w * progress.clamp(0.0, 1.0), h + 8));
     for (var i = 1; i < samples.length; i++) {
       final a0 = samples[i - 1];
       final a1 = samples[i];
@@ -1964,6 +1981,7 @@ class _AccelerationChartPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
     }
+    canvas.restore();
 
     if (selectedIndex != null && selectedIndex! >= 0 && selectedIndex! < samples.length) {
       final sel = samples[selectedIndex!];
@@ -1986,7 +2004,9 @@ class _AccelerationChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AccelerationChartPainter oldDelegate) =>
-      oldDelegate.samples != samples || oldDelegate.selectedIndex != selectedIndex;
+      oldDelegate.samples != samples ||
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.progress != progress;
 }
 
 void _drawAxisTimeLabels(

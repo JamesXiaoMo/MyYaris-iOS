@@ -85,7 +85,10 @@ class _GlassTabBarState extends State<GlassTabBar>
 
   void _select(int index) {
     _snap(index);
-    if (index != widget.index) widget.onChanged(index);
+    if (index != widget.index) {
+      HapticFeedback.selectionClick();
+      widget.onChanged(index);
+    }
   }
 
   @override
@@ -248,18 +251,27 @@ class _GlassTabBarState extends State<GlassTabBar>
                                                 mainAxisAlignment:
                                                     MainAxisAlignment.center,
                                                 children: [
-                                                  Icon(
-                                                    _icons[index],
-                                                    size: 23,
-                                                    color: widget.index == index
-                                                        ? (light
-                                                              ? YarisTheme.blue
-                                                              : Colors.white)
-                                                        : light
-                                                        ? YarisTheme.muted
-                                                        : const Color(
+                                                  AnimatedScale(
+                                                    scale: widget.index == index && !_motionOff
+                                                        ? 1.1
+                                                        : 1.0,
+                                                    duration: const Duration(
+                                                      milliseconds: 220,
+                                                    ),
+                                                    curve: Curves.easeOutBack,
+                                                    child: Icon(
+                                                      _icons[index],
+                                                      size: 23,
+                                                      color: widget.index == index
+                                                          ? (light
+                                                                ? YarisTheme.blue
+                                                                : Colors.white)
+                                                          : light
+                                                          ? YarisTheme.muted
+                                                          : const Color(
                                                             0xFFADB9CB,
                                                           ),
+                                                    ),
                                                   ),
                                                   const SizedBox(height: 4),
                                                   FittedBox(
